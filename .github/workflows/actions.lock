@@ -24,7 +24,7 @@ workflows:
         - 'jdx/mise-action@3277a0f272901982804abc53abd93520db809be4'
         - 'sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab'
         - 'step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c'
-        - 'Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
+        - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/validate.yml': []
 dependencies:
     'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6':
@@ -92,7 +92,7 @@ dependencies:
         commit: 'sha1-aebdcf6156ab6691adf63218240e476564a1ed4c'
         owner_id: 88700172
         repo_id: 422287306
-    'Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0':
+    'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0':
         ref: 'v2.9.3'
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
         owner_id: 580492
