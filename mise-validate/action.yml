@@ -26,6 +26,36 @@ runs:
         cache_save_post: true
         cache_key_prefix: mise-validate-v2
 
+    # Each Cargo project in the repository, examples included, keeps its own
+    # target directory; the cache covers all of them.
+    - name: Find Cargo workspaces
+      id: cargo
+      if: hashFiles('**/Cargo.lock') != ''
+      shell: bash
+      run: |
+        {
+          echo "workspaces<<EOF"
+          git ls-files '*Cargo.lock' | xargs -n1 dirname
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+
+    # The dependencies' build output, which is most of a Rust build's time.
+    - name: Cache Rust builds
+      if: steps.cargo.outputs.workspaces != ''
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ${{ steps.cargo.outputs.workspaces }}
+
+    # Wheels uv builds from source when a package ships none for the Python
+    # in use, which can take minutes; the cache keeps them between runs.
+    - name: Cache uv
+      if: hashFiles('**/uv.lock') != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/uv
+        key: uv-${{ runner.os }}-${{ hashFiles('**/uv.lock') }}
+        restore-keys: uv-${{ runner.os }}-
+
     - name: Run validation script
       shell: bash
       env:
@@ -33,3 +63,10 @@ runs:
         # the 60 req/hour unauthenticated rate limit shared across runner IPs.
         GITHUB_TOKEN: ${{ github.token }}
       run: bash validate.sh
+
+    # Keep the wheels uv built and drop the ones it can download again, before
+    # the cache is saved at the end of the job.
+    - name: Prune uv cache
+      if: hashFiles('**/uv.lock') != ''
+      shell: bash
+      run: uv cache prune --ci
