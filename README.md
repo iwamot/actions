@@ -11,7 +11,7 @@ iwamot's shared GitHub Actions composite actions.
 | `docker-merge-and-sign` | Merge per-platform digests into a manifest list, push it with semver and latest tags, sign the image with cosign, attach an SBOM attestation, and upload a SLSA build provenance attestation. |
 | `go-publish` | Checkout caller repo, setup mise, run `goreleaser release` for the pushed tag, and attest SLSA build provenance for every artifact listed in `dist/checksums.txt`. |
 | `homebrew-tap-pr` | Open an auto-merging pull request on `iwamot/homebrew-tap` that updates the cask GoReleaser wrote under `dist/`. |
-| `mise-validate` | Checkout caller repo, setup mise from `mise.toml`, and run `validate.sh`. |
+| `mise-validate` | Checkout caller repo, setup mise from `mise.toml`, cache Rust and uv builds when their lockfiles are present, and run `validate.sh`. |
 | `npm-publish` | Checkout caller repo, install with `aube`, set version from tag, build, and publish to npm with provenance. |
 | `release-tag` | Resolve a tag push or create a stable version tag at the default-branch commit for a manual release. |
 | `release-draft` | Create a draft GitHub Release for the pushed tag with auto-generated notes; idempotent (recreates an existing draft for the tag). |
@@ -193,6 +193,8 @@ jobs:
 ### `mise-validate`
 
 Expects a `mise.toml` with `min_version` at the caller's repository root and a `validate.sh` script. This action handles checkout internally, so the caller should not run `actions/checkout` before it.
+
+Besides the tools mise installs, two caches apply when their lockfiles are present. A repository with a `Cargo.lock` caches the dependencies' build output of every Cargo project it holds, with `Swatinem/rust-cache`. A repository with a `uv.lock` caches uv's cache directory, pruned with `uv cache prune --ci` so that it keeps the wheels uv built from source and drops the ones it can download again; this case expects `uv` in `mise.toml`.
 
 ```yaml
 name: Validate
