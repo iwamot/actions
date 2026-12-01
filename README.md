@@ -6,6 +6,7 @@ iwamot's shared GitHub Actions composite actions.
 
 | Action | Purpose |
 |--------|---------|
+| `cargo-publish` | Checkout caller repo, set the crate version from tag, and publish to crates.io via Trusted Publishing. |
 | `docker-build-digest` | Build a Docker image for a single platform by digest and upload it as an artifact. |
 | `docker-merge-and-sign` | Merge per-platform digests into a manifest list, push it with semver and latest tags, sign the image with cosign, attach an SBOM attestation, and upload a SLSA build provenance attestation. |
 | `go-publish` | Checkout caller repo, setup mise, run `goreleaser release` for the pushed tag, and attest SLSA build provenance for every artifact listed in `dist/checksums.txt`. |
@@ -21,6 +22,34 @@ iwamot's shared GitHub Actions composite actions.
 ## Usage
 
 Each action is invoked from a workflow step via `uses:`.
+
+### `cargo-publish`
+
+Set the crate version from the pushed tag (`refs/tags/vX.Y.Z` → `X.Y.Z`) in `Cargo.toml` and the crate's own `Cargo.lock` entry, and run `cargo publish` with a short-lived token from crates.io Trusted Publishing (`rust-lang/crates-io-auth-action`). This action handles checkout internally, so the caller should not run `actions/checkout` before it.
+
+Expects the caller's `mise.toml` to provide `rust`. The crate's own `version` line must be the first line of `Cargo.toml` that starts with `version =`. The caller must register the calling workflow as a Trusted Publisher on crates.io, which is possible only after the crate's first release has been published by hand, and grant `id-token: write` for OIDC. A `production` environment is recommended at the caller's job level.
+
+```yaml
+name: Publish
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish-crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: iwamot/actions/cargo-publish@<sha> # vX.X.X
+```
 
 ### `docker-build-digest`
 
@@ -217,9 +246,9 @@ jobs:
 
 For a manual release, pass the caller's `workflow_dispatch` tag input to this action before drafting or publishing. It creates a lightweight `vMAJOR.MINOR.PATCH` tag at the run's default-branch commit. A retry reuses a tag only if it points to that same commit; tags are never moved. Tag-push runs resolve the pushed tag instead. Before creating a tag it waits up to ten minutes for the checks required by active tag rulesets, reports pending checks and their links, and stops on a failed check. The job needs `contents: write`, `checks: read`, and `statuses: read`. Its timeout must allow the ten-minute wait plus publishing.
 
-Pass `steps.release-tag.outputs.tag` as `tag` to `release-draft`, `release-publish`, and the channel's `npm-publish`, `uv-publish`, or `go-publish` action. The Docker actions also accept `tag`: `docker-build-digest` checks out that tag and both Docker actions include it explicitly in semver metadata, so a manual run keeps versioned image tags and labels. Omit it to retain event-based metadata and custom self-test tags.
+Pass `steps.release-tag.outputs.tag` as `tag` to `release-draft`, `release-publish`, and the channel's `cargo-publish`, `npm-publish`, `uv-publish`, or `go-publish` action. The Docker actions also accept `tag`: `docker-build-digest` checks out that tag and both Docker actions include it explicitly in semver metadata, so a manual run keeps versioned image tags and labels. Omit it to retain event-based metadata and custom self-test tags.
 
-The package publishing actions still default to `github.ref_name` for existing tag-push callers. Explicit tags select the checkout and, for npm/Go, the published version; the run's GitHub event and OIDC identity remain unchanged.
+The package publishing actions still default to `github.ref_name` for existing tag-push callers. Explicit tags select the checkout and, for npm/Go/crates.io, the published version; the run's GitHub event and OIDC identity remain unchanged.
 
 ```yaml
 name: Release
