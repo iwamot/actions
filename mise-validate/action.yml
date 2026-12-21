@@ -56,6 +56,42 @@ runs:
         key: uv-${{ runner.os }}-${{ hashFiles('**/uv.lock') }}
         restore-keys: uv-${{ runner.os }}-
 
+    - name: Find Go build cache
+      id: go
+      if: hashFiles('**/go.mod') != ''
+      shell: bash
+      # Assign first so a failure of go fails the step.
+      run: |
+        cache=$(go env GOCACHE)
+        version=$(go env GOVERSION)
+        {
+          echo "cache=$cache"
+          echo "version=$version"
+        } >> "$GITHUB_OUTPUT"
+
+    # The build output of the standard library and the dependencies, which
+    # GoReleaser builds once per platform. Another Go version can use none of
+    # it, so each version starts a cache of its own.
+    - name: Cache Go builds
+      if: steps.go.outputs.cache != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go.outputs.cache }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('**/go.mod', '**/go.sum') }}
+        restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-
+
+    # Once a day, go deletes what has gone unused for five days. A cache saved
+    # longer ago than that would lose nearly all it holds to the first build,
+    # so record the deletion as done just now.
+    - name: Keep restored Go builds
+      if: steps.go.outputs.cache != ''
+      shell: bash
+      env:
+        GO_CACHE: ${{ steps.go.outputs.cache }}
+      run: |
+        mkdir -p "$GO_CACHE"
+        date +%s > "$GO_CACHE/trim.txt"
+
     - name: Run validation script
       shell: bash
       env:
