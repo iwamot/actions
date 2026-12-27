@@ -62,7 +62,8 @@ class RulesetTests(unittest.TestCase):
             self.assertEqual(rule, before, case)
 
     def test_a_ruleset_without_conditions_applies_nowhere(self):
-        self.assertEqual(wait.checks_required_by({"rules": RULES}, REFS[0]), set())
+        for conditions, ref in product(({}, {"conditions": {}}, {"conditions": {"ref_name": {}}}), REFS):
+            self.assertEqual(wait.checks_required_by({"rules": RULES} | conditions, ref), set(), conditions)
 
 
 # --- which required checks are still pending or failed --------------------------
@@ -148,26 +149,27 @@ class ClassifyTests(unittest.TestCase):
             statuses = [status(2, "legacy", newer), status(1, "legacy", older)]
             self.assertEqual(outcome(("legacy", None), [], statuses), outcome_of_status(newer), (older, newer))
 
-    def test_several_checks_are_sorted_independently_and_named(self):
+    def test_several_checks_are_sorted_independently_each_with_its_state_and_link(self):
         required = [("validate", 15368), ("legacy", None), ("self-test", 15368)]
         for states in product(RUN_STATES + [None], STATUS_STATES + (None,), RUN_STATES + [None]):
             runs = [run(n, name, 15368, *state) for n, (name, state) in enumerate(zip(("validate", None, "self-test"), states)) if name and state]
             statuses = [status(1, "legacy", states[1])] if states[1] else []
-            pending, failed = wait.classify(required, runs, statuses)
-            expected_pending = [c for c in required if outcome(c, runs, statuses) == "pending"]
-            expected_failed = [c for c in required if outcome(c, runs, statuses) == "failed"]
-            self.assertEqual([p.split(":")[0].split(" ")[0] for p in pending], [c[0] for c in expected_pending], states)
-            self.assertEqual([f.split(" ")[0] for f in failed], [c[0] for c in expected_failed], states)
+            lines = {"pending": [], "passed": [], "failed": []}
+            for n, ((name, _), state) in enumerate(zip(required, states)):
+                if state is None:
+                    lines["pending"].append(f"{name} (not reported yet)")
+                    continue
+                told, link = (state, "https://example/status/1") if name == "legacy" else (state[1], f"https://example/run/{n}")
+                result = outcome_of_status(state) if name == "legacy" else outcome_of_run(*state)
+                lines[result].append(f"{name}: {link}" if result == "pending" else f"{name} ({told}): {link}")
+            self.assertEqual(wait.classify(required, runs, statuses), (lines["pending"], lines["failed"]), states)
 
-    def test_each_line_links_to_what_reported_it(self):
-        pending, failed = wait.classify([("validate", 15368)], [run(1, "validate", 15368, "in_progress", None)], [])
-        self.assertEqual(pending, ["validate: https://example/run/1"])
-        pending, failed = wait.classify([("validate", 15368)], [run(1, "validate", 15368, "completed", "failure")], [])
-        self.assertEqual(failed, ["validate (failure): https://example/run/1"])
-        pending, failed = wait.classify([("legacy", None)], [], [status(1, "legacy", "error")])
-        self.assertEqual(failed, ["legacy (error): https://example/status/1"])
-        pending, failed = wait.classify([("validate", 15368)], [], [])
-        self.assertEqual(pending, ["validate (not reported yet)"])
+    def test_a_status_without_a_link_is_told_without_one(self):
+        for link, state in product(({}, {"target_url": None}, {"target_url": ""}), STATUS_STATES):
+            report = {"id": 1, "context": "legacy", "state": state} | link
+            line = "legacy: " if state == "pending" else f"legacy ({state}): "
+            expected = {"pending": ([line], []), "passed": ([], []), "failed": ([], [line])}[outcome_of_status(state)]
+            self.assertEqual(wait.classify([("legacy", None)], [], [report]), expected, report)
 
 
 if __name__ == "__main__":
