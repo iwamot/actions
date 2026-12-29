@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["footfault==0.19.1"]
+# dependencies = ["footfault==0.19.2"]
 # ///
 import importlib.util
 import json
