@@ -13,5 +13,5 @@ locked = true
 
 [task_config]
 includes = [
-  "git::https://github.com/iwamot/mise-tasks.git//.mise/tasks?ref=v3.7.1",
+  "git::https://github.com/iwamot/mise-tasks.git//.mise/tasks?ref=v3.8.0",
 ]
