@@ -7,7 +7,7 @@ mise fmt
 mise install
 
 # Release tag checks
-python3 -B -m unittest discover -s release-tag -p 'test_*.py'
+uv run --script release-tag/test_wait.py
 
 # Shared lint tasks
 mise run gha-lint
