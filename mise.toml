@@ -9,6 +9,7 @@ minimum_release_age = "1d"
 locked = true
 
 [tools]
+"aqua:astral-sh/uv" = "0.14.0"
 
 [task_config]
 includes = [

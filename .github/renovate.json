@@ -3,5 +3,8 @@
   "extends": [
     "github>iwamot/renovate-config#v0.26.0",
     "docker:disable"
-  ]
+  ],
+  "pep723": {
+    "managerFilePatterns": ["release-tag/test_wait.py"]
+  }
 }

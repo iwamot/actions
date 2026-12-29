@@ -1,8 +1,21 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["footfault==0.19.0"]
+# ///
 import importlib.util
+import json
+import os
+import subprocess
+import time
 import unittest
+from contextlib import redirect_stdout
 from copy import deepcopy
+from io import StringIO
 from itertools import chain, combinations, product
 from pathlib import Path
+
+import footfault
+from footfault import Failure, Patch
 
 spec = importlib.util.spec_from_file_location("release_wait", Path(__file__).with_name("wait.py"))
 wait = importlib.util.module_from_spec(spec)
@@ -170,6 +183,113 @@ class ClassifyTests(unittest.TestCase):
             line = "legacy: " if state == "pending" else f"legacy ({state}): "
             expected = {"pending": ([line], []), "passed": ([], []), "failed": ([], [line])}[outcome_of_status(state)]
             self.assertEqual(wait.classify([("legacy", None)], [], [report]), expected, report)
+
+
+# --- what is done when GitHub does not answer ----------------------------------
+
+UNANSWERED = [
+    Failure(subprocess.CalledProcessError(1, ["gh"]), label="gh exits with 1"),
+    Failure(FileNotFoundError("gh")),
+    Failure("", label="gh prints nothing"),
+    Failure('[{"check_runs": [', label="gh prints a part of its answer"),
+]
+
+
+class ApiTests(unittest.TestCase):
+    def test_an_answer_is_read_whole_or_raises(self):
+        pages = [{"total_count": 1}, {"total_count": 2}]
+        patches = [Patch(subprocess.check_output, fake=lambda *_, **__: json.dumps(pages), failures=UNANSWERED)]
+        for paginate in (False, True):
+            for result in footfault.run(wait.api, patches, args=["repos/o/r"], kwargs={"paginate": paginate}):
+                (asked,) = result.calls()
+                self.assertEqual(asked.args[0][:3], ["gh", "api", "repos/o/r"])
+                # The pages come as one list only when they are asked for so.
+                self.assertEqual(asked.args[0][3:], ["--paginate", "--slurp"] if paginate else [])
+                if result.failures():
+                    self.assertIsInstance(result.raised, (subprocess.CalledProcessError, OSError, ValueError))
+                else:
+                    self.assertEqual(result.return_value, pages)
+
+
+class GitHub:
+    """Answers `gh api` for a repository whose tags require the check
+    `validate` and the legacy status `legacy`, and keeps the time, which passes
+    only while it is slept. The state of `validate` is one of `states` for each
+    time it is asked for, the last one from then on."""
+
+    def __init__(self, *states, rulesets=True):
+        self.states = states
+        self.rulesets = [{"id": 7, "target": "tag", "enforcement": "active"}] if rulesets else []
+        self.asked = 0
+        self.now = 0.0
+
+    def answer(self, args, **_):
+        path = args[2].partition("?")[0].removeprefix("repos/o/r/")
+        if path == "rulesets":
+            return json.dumps([self.rulesets])
+        if path == "rulesets/7":
+            checks = [{"context": "validate", "integration_id": 1}, {"context": "legacy"}]
+            rule = {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}
+            return json.dumps({"conditions": {"ref_name": {"include": ["~ALL"]}}, "rules": [rule]})
+        if path == "commits/abc/check-runs":
+            status, conclusion = self.states[min(self.asked, len(self.states) - 1)]
+            self.asked += 1
+            report = {"id": 1, "name": "validate", "app": {"id": 1}, "status": status, "conclusion": conclusion}
+            return json.dumps([{"check_runs": [report | {"html_url": "https://run"}]}])
+        assert path == "commits/abc/status", path
+        return json.dumps([{"statuses": [{"id": 1, "context": "legacy", "state": "success"}]}])
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def ending():
+    """What `main` exits with, None when it only returns."""
+    try:
+        wait.main()
+    except SystemExit as stop:
+        return stop.code
+
+
+RUNNING, PASSED, BROKEN = ("in_progress", None), ("completed", "success"), ("completed", "failure")
+READY = "All required CI checks passed; ready to create the tag."
+
+
+class MainTests(unittest.TestCase):
+    def test_the_tag_may_be_created_only_after_every_check_is_seen_to_pass(self):
+        os.environ |= {"GH_REPO": "o/r", "SOURCE_SHA": "abc", "RELEASE_TAG": "v1.2.3", "WAIT_SECONDS": "20"}
+        # What the repository answers, then what is printed last or what stops
+        # the release, and how long that takes.
+        for github, last, stopped, seconds in [
+            (GitHub(rulesets=False), "No required status checks configured for v1.2.3.", None, 0),
+            (GitHub(PASSED), READY, None, 0),
+            (GitHub(RUNNING, RUNNING, PASSED), READY, None, 20),
+            (GitHub(RUNNING, BROKEN), "validate: https://run", "Required CI failed; no tag was created:\nvalidate (failure): https://run", 10),
+            (GitHub(RUNNING), "validate: https://run", "Timed out waiting for required CI; no tag was created.", 20),
+        ]:
+            printed = StringIO()
+
+            def start_afresh(printed=printed):
+                printed.seek(0)
+                printed.truncate()
+
+            patches = [
+                Patch(subprocess.check_output, fake=github.answer, failures=UNANSWERED),
+                Patch(time.sleep, fake=github.sleep, failures=[]),
+                Patch(time.monotonic, fake=lambda github=github: github.now, failures=[]),
+            ]
+            with self.subTest(last=last, stopped=stopped), redirect_stdout(printed):
+                for result in footfault.run(ending, patches, reset=[github, start_afresh]):
+                    lines = printed.getvalue().splitlines()
+                    if result.failures():
+                        # The step fails, so the tag is not created, and nothing says otherwise.
+                        self.assertIsInstance(result.raised, (subprocess.CalledProcessError, OSError, ValueError))
+                        self.assertNotIn(READY, lines)
+                        self.assertIsNotNone(result.calls()[-1].failure)
+                        continue
+                    self.assertEqual((lines[-1], github.now), (last, seconds))
+                    # Exiting with a text is exiting with 1.
+                    self.assertEqual(result.return_value and result.return_value[: len(stopped or "")], stopped)
 
 
 if __name__ == "__main__":
