@@ -187,9 +187,10 @@ class ClassifyTests(unittest.TestCase):
 
 # --- what is done when GitHub does not answer ----------------------------------
 
+NO_GH = Failure(FileNotFoundError("gh"))
 UNANSWERED = [
+    NO_GH,
     Failure(subprocess.CalledProcessError(1, ["gh"]), label="gh exits with 1"),
-    Failure(FileNotFoundError("gh")),
     Failure("", label="gh prints nothing"),
     Failure('[{"check_runs": [', label="gh prints a part of its answer"),
 ]
@@ -214,13 +215,12 @@ class ApiTests(unittest.TestCase):
 class GitHub:
     """Answers `gh api` for a repository whose tags require the check
     `validate` and the legacy status `legacy`, and keeps the time, which passes
-    only while it is slept. The state of `validate` is one of `states` for each
-    time it is asked for, the last one from then on."""
+    only while it is slept. `validate` is in each of `states` for ten seconds, and
+    in the last one from then on."""
 
     def __init__(self, *states, rulesets=True):
         self.states = states
         self.rulesets = [{"id": 7, "target": "tag", "enforcement": "active"}] if rulesets else []
-        self.asked = 0
         self.now = 0.0
 
     def answer(self, args, **_):
@@ -232,8 +232,10 @@ class GitHub:
             rule = {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}
             return json.dumps({"conditions": {"ref_name": {"include": ["~ALL"]}}, "rules": [rule]})
         if path == "commits/abc/check-runs":
-            status, conclusion = self.states[min(self.asked, len(self.states) - 1)]
-            self.asked += 1
+            state = self.states[min(int(self.now // 10), len(self.states) - 1)]
+            if state is SILENT:
+                raise subprocess.CalledProcessError(1, args)
+            status, conclusion = state
             report = {"id": 1, "name": "validate", "app": {"id": 1}, "status": status, "conclusion": conclusion}
             return json.dumps([{"check_runs": [report | {"html_url": "https://run"}]}])
         assert path == "commits/abc/status", path
@@ -252,20 +254,25 @@ def ending():
 
 
 RUNNING, PASSED, BROKEN = ("in_progress", None), ("completed", "success"), ("completed", "failure")
+SILENT = "GitHub does not answer"
 READY = "All required CI checks passed; ready to create the tag."
+TIMED_OUT = "Timed out waiting for required CI; no tag was created. Rerun after the linked checks finish."
 
 
 class MainTests(unittest.TestCase):
     def test_the_tag_may_be_created_only_after_every_check_is_seen_to_pass(self):
-        os.environ |= {"GH_REPO": "o/r", "SOURCE_SHA": "abc", "RELEASE_TAG": "v1.2.3", "WAIT_SECONDS": "20"}
+        os.environ |= {"GH_REPO": "o/r", "SOURCE_SHA": "abc", "RELEASE_TAG": "v1.2.3", "WAIT_SECONDS": "40"}
+        failed = "Required CI failed; no tag was created:\nvalidate (failure): https://run"
         # What the repository answers, then what is printed last or what stops
         # the release, and how long that takes.
         for github, last, stopped, seconds in [
             (GitHub(rulesets=False), "No required status checks configured for v1.2.3.", None, 0),
             (GitHub(PASSED), READY, None, 0),
             (GitHub(RUNNING, RUNNING, PASSED), READY, None, 20),
-            (GitHub(RUNNING, BROKEN), "validate: https://run", "Required CI failed; no tag was created:\nvalidate (failure): https://run", 10),
-            (GitHub(RUNNING), "validate: https://run", "Timed out waiting for required CI; no tag was created.", 20),
+            (GitHub(BROKEN), None, failed, 0),
+            (GitHub(RUNNING, BROKEN), None, failed, 10),
+            (GitHub(RUNNING), None, TIMED_OUT, 40),
+            (GitHub(SILENT), None, TIMED_OUT, 40),
         ]:
             printed = StringIO()
 
@@ -281,15 +288,26 @@ class MainTests(unittest.TestCase):
             with self.subTest(last=last, stopped=stopped), redirect_stdout(printed):
                 for result in footfault.run(ending, patches, reset=[github, start_afresh]):
                     lines = printed.getvalue().splitlines()
-                    if result.failures():
-                        # The step fails, so the tag is not created, and nothing says otherwise.
-                        self.assertIsInstance(result.raised, (subprocess.CalledProcessError, OSError, ValueError))
+                    if NO_GH in result.failures():
+                        # Asking again is of no use.
+                        self.assertIs(result.raised, NO_GH.effect)
                         self.assertNotIn(READY, lines)
-                        self.assertIsNotNone(result.calls()[-1].failure)
                         continue
-                    self.assertEqual((lines[-1], github.now), (last, seconds))
-                    # Exiting with a text is exiting with 1.
-                    self.assertEqual(result.return_value and result.return_value[: len(stopped or "")], stopped)
+                    self.assertIsNone(result.raised)
+                    if result.calls(to=subprocess.check_output)[-1].failure:
+                        # Nothing is known of the checks up to the end.
+                        self.assertEqual((result.return_value, github.now), (TIMED_OUT, 40))
+                        self.assertNotIn(READY, lines)
+                        continue
+                    # Each answer that does not come costs one more wait at
+                    # most, and changes nothing else.
+                    self.assertEqual(result.return_value, stopped)
+                    self.assertLessEqual(seconds, github.now)
+                    self.assertLessEqual(github.now, min(seconds + 10 * len(result.failures()), 40))
+                    if last is None:
+                        self.assertNotIn(READY, lines)
+                    else:
+                        self.assertEqual(lines[-1], last)
 
 
 if __name__ == "__main__":
