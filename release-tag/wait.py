@@ -100,14 +100,20 @@ def classify(required, runs, statuses):
 
 def main():
     repo, sha, tag = (os.environ[name] for name in ("GH_REPO", "SOURCE_SHA", "RELEASE_TAG"))
-    required = required_checks(repo, tag)
-    if not required:
-        print(f"No required status checks configured for {tag}.", flush=True)
-        return
     deadline = time.monotonic() + int(os.environ.get("WAIT_SECONDS", "600"))
-    print(f"Checking required CI for {sha}: " + ", ".join(name for name, _ in required), flush=True)
+    required = None
     while True:
-        pending, failed = check_states(repo, sha, required)
+        try:
+            if required is None:
+                required = required_checks(repo, tag)
+                if not required:
+                    print(f"No required status checks configured for {tag}.", flush=True)
+                    return
+                print(f"Checking required CI for {sha}: " + ", ".join(name for name, _ in required), flush=True)
+            pending, failed = check_states(repo, sha, required)
+        except (subprocess.CalledProcessError, json.JSONDecodeError) as error:
+            # Nothing is known of the checks, so ask again as for a pending one.
+            pending, failed = [f"GitHub did not answer: {error}"], []
         if failed:
             sys.exit("Required CI failed; no tag was created:\n" + "\n".join(failed))
         if not pending:
