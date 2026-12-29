@@ -17,12 +17,15 @@ runs:
         GH_REPO: ${{ github.repository }}
         TAG: ${{ inputs.tag }}
       run: |
-        if STATE=$(gh release view "${TAG}" --json isDraft --jq .isDraft 2>/dev/null); then
-          if [ "${STATE}" = "true" ]; then
-            gh release delete "${TAG}" --yes
-          else
-            echo "Release ${TAG} is already published; refusing to recreate." >&2
-            exit 1
-          fi
+        # Listed rather than looked up by the tag: a lookup that fails says
+        # "release not found" even where only one of its two requests did.
+        RELEASES=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
+          --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')
+        if grep -q " false$" <<< "${RELEASES}"; then
+          echo "Release ${TAG} is already published; refusing to recreate." >&2
+          exit 1
         fi
+        for id in ${RELEASES// true/}; do
+          gh api -X DELETE "repos/${GH_REPO}/releases/${id}"
+        done
         gh release create "${TAG}" --draft --generate-notes
