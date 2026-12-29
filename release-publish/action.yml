@@ -17,4 +17,16 @@ runs:
         GH_REPO: ${{ github.repository }}
         TAG: ${{ inputs.tag }}
       run: |
-        gh release edit "${TAG}" --draft=false
+        for wait in 5 10 ""; do
+          if gh release edit "${TAG}" --draft=false; then
+            exit 0
+          fi
+          # GitHub may have published it all the same.
+          if [[ "$(gh release view "${TAG}" --json isDraft --jq .isDraft)" == "false" ]]; then
+            exit 0
+          fi
+          if [[ -n "${wait}" ]]; then
+            sleep "${wait}"
+          fi
+        done
+        exit 1
