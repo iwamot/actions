@@ -19,6 +19,7 @@ from release_tag_logic import (
     existing_tag,
     is_stable_version,
     matches,
+    parts_match,
     newest_report,
     next_step,
     output_line,
@@ -415,10 +416,41 @@ def test_applies(ruleset, ref, expected):
         ("v*", "refs/tags/v1.2.3", False),
         ("~DEFAULT_BRANCH", "refs/tags/v1.2.3", False),
         ("", "refs/tags/v1.2.3", False),
+        ("refs/tags/**/*", "refs/tags/v1.2.3", True),
+        ("refs/*", "refs/tags/v1.2.3", False),
+        ("*", "refs/tags/v1.2.3", False),
     ],
 )
 def test_matches(pattern, ref, expected):
     assert matches(pattern, ref) is expected
+
+
+# Each expected value is what Ruby's File.fnmatch gives for the joined path
+# with FNM_PATHNAME.
+@pytest.mark.parametrize(
+    ("patterns", "parts", "expected"),
+    [
+        (["refs", "tags", "v*"], ["refs", "tags", "v1"], True),
+        (["refs", "*"], ["refs", "tags", "v1"], False),
+        (["refs", "tags", "v1"], ["refs", "tags"], False),
+        (["refs", "tags"], ["refs", "tags", "v1"], False),
+        (["*"], ["v1"], True),
+        (["**"], ["v1"], True),
+        (["**"], ["tags", "v1"], False),
+        (["**", "v1"], ["v1"], True),
+        (["**", "v1"], ["refs", "tags", "v1"], True),
+        (["**", "v2"], ["refs", "tags", "v1"], False),
+        (["refs", "**", "*"], ["refs", "v1"], True),
+        (["refs", "**", "*"], ["refs", "tags", "a", "v1"], True),
+        (["refs", "**", "*"], ["heads", "v1"], False),
+        (["refs", "**", "**", "v1"], ["refs", "tags", "v1"], True),
+        (["refs", "**"], ["refs", "tags", "v1"], False),
+        (["refs", "t**", "v1"], ["refs", "tags", "v1"], True),
+        (["refs", "t**", "v1"], ["refs", "tags", "a", "v1"], False),
+    ],
+)
+def test_parts_match(patterns, parts, expected):
+    assert parts_match(patterns, parts) is expected
 
 
 @pytest.mark.parametrize(

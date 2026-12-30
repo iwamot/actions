@@ -35,7 +35,7 @@ runs:
       run: |
         {
           echo "workspaces<<EOF"
-          git ls-files '*Cargo.lock' | xargs -n1 dirname
+          git ls-files -z '*Cargo.lock' | xargs -0 -n1 dirname
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
 

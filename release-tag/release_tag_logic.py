@@ -259,10 +259,21 @@ def applies(ruleset: Ruleset, ref: str) -> bool:
 def matches(pattern: str, ref: str) -> bool:
     """Tell whether a pattern of a ruleset matches a ref.
 
-    The tag is vX.Y.Z, so that `*` matches `/` too here and not at GitHub
-    makes no difference.
+    GitHub matches them as Ruby's File.fnmatch does with FNM_PATHNAME.
     """
-    return pattern == "~ALL" or fnmatch.fnmatchcase(ref, pattern)
+    return pattern == "~ALL" or parts_match(pattern.split("/"), ref.split("/"))
+
+
+def parts_match(patterns: list[str], parts: list[str]) -> bool:
+    """Tell whether patterns match the parts of a path, one each.
+
+    A `**` before another pattern stands for any number of parts, even none.
+    """
+    if not patterns or not parts:
+        return patterns == parts
+    if patterns[0] == "**" and len(patterns) > 1:
+        return parts_match(patterns[1:], parts) or parts_match(patterns, parts[1:])
+    return fnmatch.fnmatchcase(parts[0], patterns[0]) and parts_match(patterns[1:], parts[1:])
 
 
 # --- how the required checks stand ----------------------------------------------

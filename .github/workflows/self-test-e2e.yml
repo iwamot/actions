@@ -25,7 +25,9 @@ env:
   PACKAGE_NAME: actions-selftest
   REGISTRY_IMAGE: ghcr.io/${{ github.repository_owner }}/actions-selftest
 
-# Note: cargo-publish, uv-publish and npm-publish have no self-test jobs.
+# Note: go-publish, homebrew-tap-pr and the release-* actions act on real
+# releases and have no jobs here; release-tag has its own test_release_tag_e2e.py.
+# cargo-publish, uv-publish and npm-publish have none either.
 # Trusted Publishing (crates.io / PyPI / npm) requires a real OIDC exchange with the
 # registry, and no public mock implements those endpoints. Local registries
 # only speak basic/token auth, which would bypass the actions' main code
