@@ -5,6 +5,6 @@
     "docker:disable"
   ],
   "pep723": {
-    "managerFilePatterns": ["release-tag/test_wait.py"]
+    "managerFilePatterns": ["release-tag/run_tests.py"]
   }
 }

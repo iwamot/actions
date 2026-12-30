@@ -7,7 +7,7 @@ mise fmt
 mise install
 
 # Release tag checks
-uv run --script release-tag/test_wait.py
+uv run --script release-tag/run_tests.py
 
 # Shared lint tasks
 mise run gha-lint
