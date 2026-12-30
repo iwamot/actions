@@ -10,7 +10,7 @@ workflows:
     '.github/workflows/oide.yml': []
     '.github/workflows/release.yml': []
     '.github/workflows/renovate.yml': []
-    '.github/workflows/self-test-e2e.yml':
+    '.github/workflows/self-test.yml':
         - 'actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6'
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
