@@ -39,4 +39,11 @@ runs:
             files+=("${matched_files[@]}")
           fi
         done
+        # gh reads what follows a # as the label to show for the file.
+        for file in "${files[@]}"; do
+          if [[ "${file}" == *"#"* ]]; then
+            printf 'Cannot upload %s: rename it without a #\n' "${file}" >&2
+            exit 1
+          fi
+        done
         gh release upload --clobber -- "${TAG}" "${files[@]}"
