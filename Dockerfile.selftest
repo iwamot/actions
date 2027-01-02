@@ -1,4 +1,5 @@
 # Test fixture for the self-test workflow. Not used to build any image.
-FROM alpine:3.22
-
-CMD ["echo", "hello"]
+FROM python:3.15-alpine
+WORKDIR /app/
+RUN echo 'print("imported")' > main.py
+ENTRYPOINT [ "python", "main.py" ]

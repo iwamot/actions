@@ -161,6 +161,7 @@ jobs:
           registry_image: ${{ env.REGISTRY_IMAGE }}
           platform: ${{ matrix.platform }}
           file: Dockerfile.selftest
+          python_import: main
 
   docker-merge-and-sign:
     name: docker-merge-and-sign
