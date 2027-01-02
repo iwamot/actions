@@ -16,6 +16,10 @@ inputs:
     description: 'Path to the Dockerfile'
     required: false
     default: Dockerfile
+  python_import:
+    description: 'Python module the built image has to import before its digest is uploaded; empty skips the check'
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -65,6 +69,17 @@ runs:
         labels: ${{ steps.meta.outputs.labels }}
         outputs: type=image,name=${{ inputs.registry_image }},push-by-digest=true,name-canonical=true,push=true
         no-cache: true
+
+    - name: Import the module in the image
+      if: ${{ inputs.python_import != '' }}
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.registry_image }}@${{ steps.build.outputs.digest }}
+        PLATFORM: ${{ inputs.platform }}
+        MODULE: ${{ inputs.python_import }}
+      run: |
+        docker run --rm --network none --platform "$PLATFORM" --entrypoint python "$IMAGE" \
+          -c 'import importlib, sys; importlib.import_module(sys.argv[1])' "$MODULE"
 
     - name: Export digest
       shell: bash

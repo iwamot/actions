@@ -60,6 +60,7 @@ The caller must log in to the target registry before invoking this action. This 
 Optional inputs:
 
 - `file`: Path to the Dockerfile (default: `Dockerfile`).
+- `python_import`: Name of a Python module, such as `main`, that the built image has to import from its working directory. The image runs on the job's runner with no network and none of the app's settings, so the module must import without them. When the import fails, the digest is not uploaded and the image never gets a tag.
 
 ```yaml
 name: Publish container
